@@ -1,14 +1,18 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, animate, motion } from "motion/react";
 import { Archive, BarChart3, CalendarClock, Check, Download, ExternalLink, LayoutGrid, Library, List as ListIcon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, SlidersHorizontal, Sparkles, Heart, Trash2, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import CollageModal, { ArchivedCollage } from "@/components/CollageModal";
+import type { ArchivedCollage } from "@/components/CollageModal";
 import DramaClips from "@/components/DramaClips";
 import { AiringState, GENRES, Item, Meta, Personal, Status, seed } from "@/lib/collection";
 import { getAllYtClips } from "@/lib/clips";
 import { findDuplicateKeys, normImgKey } from "@/lib/imageDedupe";
+import { createClient } from "@/lib/supabase/client";
 import { THEMES, ThemeId, detectSeasonTheme } from "@/lib/themes";
+
+const CollageModal = dynamic(() => import("@/components/CollageModal"), { ssr: false });
 
 const NAV = [["My Collection", Library], ["Analytics", BarChart3], ["Recommendations", Sparkles], ["Archive", Archive]] as const;
 const STATUS: Status[] = ["Watched", "Watching", "Watchlist"];
@@ -136,7 +140,7 @@ function Poster({ x, i, onClick, loading, images, savedPosters, onNeedImages }: 
       onPointerLeave={() => { setHovered(false); go(0); }}
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: Math.min(i, 14) * 0.03 }}
+      transition={{ delay: Math.min(i, 6) * 0.015 }}
       whileHover={{ scale: 1.03 }}
       className="group relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--card)] text-left shadow-xl"
     >
@@ -208,6 +212,10 @@ export default function App() {
   const fetchingImgs = useRef(new Set<string>());
   const dedupedImgKeys = useRef(new Set<string>());
   const lastTmdbSyncRef = useRef<number>(Date.now());
+  const lastArchiveAtRef = useRef<number>(0);
+  const lastArchiveCheckRef = useRef<number>(0);
+  const clientIdRef = useRef<string>("");
+  const rtChannelRef = useRef<ReturnType<ReturnType<typeof createClient>["channel"]> | null>(null);
   const [tmdbSyncing, setTmdbSyncing] = useState(false);
   const diskRef = useRef({
     mine: {} as Record<string, Personal>,
@@ -255,6 +263,53 @@ export default function App() {
   const [genreAutoTag, setGenreAutoTag] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
 
+  function broadcastSync(updatedAt: number) {
+    if (!updatedAt || !rtChannelRef.current) return;
+    rtChannelRef.current.send({
+      type: "broadcast",
+      event: "sync",
+      payload: { updatedAt, clientId: clientIdRef.current },
+    }).catch(() => {});
+  }
+
+  function applyRemoteState(srv: { mine?: Record<string, Personal>; custom?: Item[]; gallery?: GalleryItem[]; collages?: ArchivedCollage[]; ytClips?: unknown[]; themePref?: string; updatedAt?: number }) {
+    const srvTs = Number(srv.updatedAt) || 0;
+    if (srvTs <= lastArchiveAtRef.current) return;
+    lastArchiveAtRef.current = srvTs;
+
+    const nextMine = srv.mine ?? {};
+    const nextCustom = Array.isArray(srv.custom) ? srv.custom : [];
+    const nextGallery = Array.isArray(srv.gallery) ? srv.gallery : [];
+    const nextCollages = Array.isArray(srv.collages) ? srv.collages : [];
+    const nextYtClips = Array.isArray(srv.ytClips) ? srv.ytClips : [];
+    const nextTheme = typeof srv.themePref === "string" && (srv.themePref === "auto" || srv.themePref in THEMES) ? (srv.themePref as "auto" | ThemeId) : "auto";
+
+    setMine(nextMine);
+    setCustom(nextCustom);
+    setGallery(nextGallery);
+    setCollages(nextCollages);
+    setThemePref(nextTheme);
+    diskRef.current = { mine: nextMine, custom: nextCustom, gallery: nextGallery, collages: nextCollages, ytClips: nextYtClips, themePref: nextTheme };
+
+    try {
+      localStorage.setItem("archive", JSON.stringify(nextMine));
+      localStorage.setItem("archive-custom", JSON.stringify(nextCustom));
+      localStorage.setItem("archive-gallery", JSON.stringify(nextGallery));
+      localStorage.setItem("archive-yt-clips", JSON.stringify(nextYtClips));
+      localStorage.setItem("archive-theme", nextTheme);
+    } catch { }
+  }
+
+  async function pullLatestArchive() {
+    lastArchiveCheckRef.current = Date.now();
+    try {
+      const r = await fetch("/api/archive", { cache: "no-store" });
+      if (!r.ok) return;
+      const srv = await r.json();
+      if (srv) applyRemoteState(srv);
+    } catch { }
+  }
+
   function syncDisk(patch: Partial<typeof diskRef.current>, reset = false) {
     diskRef.current = reset
       ? { mine: {}, custom: [], gallery: [], collages: [], ytClips: [], themePref: "auto" }
@@ -265,8 +320,16 @@ export default function App() {
       body: JSON.stringify(reset ? { reset: true, ...diskRef.current } : patch),
       keepalive: true,
     })
-      .then((r) => {
-        if (!r.ok) setError("Gagal menyimpan perubahan ke disk server.");
+      .then(async (r) => {
+        if (!r.ok) {
+          setError("Gagal menyimpan perubahan ke disk server.");
+          return;
+        }
+        const d = await r.json().catch(() => null);
+        if (d && typeof d.updatedAt === "number" && d.updatedAt > lastArchiveAtRef.current) {
+          lastArchiveAtRef.current = d.updatedAt;
+          broadcastSync(d.updatedAt);
+        }
       })
       .catch(() => setError("Gagal terhubung ke server penyimpanan lokal."));
   }
@@ -283,8 +346,9 @@ export default function App() {
       if (!r.ok) return;
       const d = await r.json();
       const byId = (d?.byId ?? {}) as Record<string, Meta>;
+      const latestCustom = diskRef.current.custom;
       let changed = false;
-      const updated = list.map((x) => {
+      const updated = latestCustom.map((x) => {
         if (!x.meta?.id) return x;
         const freshMeta = byId[`${x.type}-${x.meta.id}`];
         if (!freshMeta) return x;
@@ -311,6 +375,7 @@ export default function App() {
         setMeta(d);
       }
       await syncCustomTmdb(diskRef.current.custom, fresh);
+      spotLoadedRef.current = false;
       lastTmdbSyncRef.current = Date.now();
     } catch { } finally {
       setTmdbSyncing(false);
@@ -318,6 +383,9 @@ export default function App() {
   }
 
   useEffect(() => {
+    clientIdRef.current = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setAutoTheme(detectSeasonTheme());
     let localTheme: "auto" | ThemeId = "auto";
     let localMine: Record<string, Personal> = {};
@@ -363,11 +431,14 @@ export default function App() {
     fetch("/api/archive", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((srv) => {
+        lastArchiveCheckRef.current = Date.now();
         if (!srv) {
           syncCustomTmdb(localCustom, false);
           return;
         }
-        const hasServer = Number(srv.updatedAt) > 0;
+        const srvTs = Number(srv.updatedAt) || 0;
+        if (srvTs > lastArchiveAtRef.current) lastArchiveAtRef.current = srvTs;
+        const hasServer = srvTs > 0;
         const nextMine: Record<string, Personal> = hasServer ? { ...localMine, ...(srv.mine || {}) } : localMine;
         const nextCustom: Item[] = hasServer ? (srv.custom || []) : localCustom;
         const nextGallery: GalleryItem[] = hasServer ? (srv.gallery || []) : localGallery;
@@ -406,13 +477,54 @@ export default function App() {
 
     fetch("/api/tmdb").then(async (r) => { const d = await r.json(); r.ok ? setMeta(d) : setError(d.error); lastTmdbSyncRef.current = Date.now(); }).catch(() => setError("Metadata gagal dimuat.")).finally(() => setLoading(false));
 
-    const onVisible = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastTmdbSyncRef.current > 30 * 60 * 1000) {
-        refreshTmdb(true);
+    let rtCleanup: (() => void) | undefined;
+    try {
+      const sb = createClient();
+      const ch = sb.channel("kdrama-archive-sync");
+      rtChannelRef.current = ch;
+      ch.on("broadcast", { event: "sync" }, ({ payload }) => {
+        const p = payload as { updatedAt?: number; clientId?: string } | null;
+        if (!p || p.clientId === clientIdRef.current) return;
+        if (typeof p.updatedAt === "number" && p.updatedAt <= lastArchiveAtRef.current) return;
+        pullLatestArchive();
+      }).subscribe();
+      rtCleanup = () => {
+        rtChannelRef.current = null;
+        sb.removeChannel(ch).catch(() => {});
+      };
+    } catch { }
+
+    const onClipSynced = (e: Event) => {
+      const detail = (e as CustomEvent<{ updatedAt?: number; ytClips?: unknown[] }>).detail;
+      if (detail?.ytClips) diskRef.current = { ...diskRef.current, ytClips: detail.ytClips };
+      if (typeof detail?.updatedAt === "number" && detail.updatedAt > lastArchiveAtRef.current) {
+        lastArchiveAtRef.current = detail.updatedAt;
+        broadcastSync(detail.updatedAt);
       }
     };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+
+    const syncOnWake = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastArchiveCheckRef.current > 3000) pullLatestArchive();
+      if (Date.now() - lastTmdbSyncRef.current > 5 * 60 * 1000) refreshTmdb(false);
+    };
+
+    const tmdbTimer = setInterval(() => {
+      if (document.visibilityState === "visible" && Date.now() - lastTmdbSyncRef.current >= 5 * 60 * 1000) {
+        refreshTmdb(false);
+      }
+    }, 5 * 60 * 1000);
+
+    document.addEventListener("visibilitychange", syncOnWake);
+    window.addEventListener("focus", syncOnWake);
+    window.addEventListener("kdrama-archive-synced", onClipSynced);
+    return () => {
+      clearInterval(tmdbTimer);
+      document.removeEventListener("visibilitychange", syncOnWake);
+      window.removeEventListener("focus", syncOnWake);
+      window.removeEventListener("kdrama-archive-synced", onClipSynced);
+      rtCleanup?.();
+    };
   }, []);
 
   const all: Item[] = [...seed, ...custom].map((x) => {
@@ -1107,7 +1219,7 @@ export default function App() {
                 {Object.values(THEMES).map((t) => <option key={t.id} value={t.id}>{t.emoji} {t.name}</option>)}
               </select>
               <input className="field min-w-0 flex-1 text-sm md:w-48 md:flex-none" type="search" placeholder="Cari judul" aria-label="Cari judul" value={q} onChange={(e) => { setQ(e.target.value); setPage("My Collection"); }} />
-              <button type="button" onClick={() => refreshTmdb(true)} disabled={tmdbSyncing} title="Sinkronkan update terbaru dari TMDB" aria-label="Sinkronkan update TMDB" className="field hidden shrink-0 items-center justify-center p-2 text-[var(--soft)] hover:border-[var(--accent)] md:inline-flex disabled:opacity-50">
+              <button type="button" onClick={() => refreshTmdb(true)} disabled={tmdbSyncing} title="Sinkronkan update terbaru dari TMDB" aria-label="Sinkronkan update TMDB" className="field inline-flex shrink-0 items-center justify-center p-2 text-[var(--soft)] hover:border-[var(--accent)] disabled:opacity-50">
                 <RefreshCw size={15} className={tmdbSyncing ? "animate-spin" : ""} />
               </button>
               <button className="field flex shrink-0 items-center gap-1.5 px-2.5 py-2 text-xs sm:text-sm hover:border-[var(--accent)]" onClick={() => { setCollageDrama(undefined); setCollageOpen(true); }}><LayoutGrid size={15} /> Kolase</button>
@@ -1834,21 +1946,23 @@ export default function App() {
           </div>
         </div>
       </div>}
-      <CollageModal
-        open={collageOpen}
-        onClose={() => setCollageOpen(false)}
-        all={all}
-        genres={GENRES}
-        gallery={gallery}
-        mediaImages={mediaImages}
-        onCacheImages={(k, imgs) => {
-          const hit = all.find((x) => `${x.type}-${x.meta?.id}` === k);
-          cacheMediaImages(k, imgs, hit?.meta?.poster);
-        }}
-        theme={theme}
-        initialDrama={collageDrama}
-        onArchive={addArchivedCollage}
-      />
+      {collageOpen && (
+        <CollageModal
+          open={collageOpen}
+          onClose={() => setCollageOpen(false)}
+          all={all}
+          genres={GENRES}
+          gallery={gallery}
+          mediaImages={mediaImages}
+          onCacheImages={(k, imgs) => {
+            const hit = all.find((x) => `${x.type}-${x.meta?.id}` === k);
+            cacheMediaImages(k, imgs, hit?.meta?.poster);
+          }}
+          theme={theme}
+          initialDrama={collageDrama}
+          onArchive={addArchivedCollage}
+        />
+      )}
     </MotionConfig>
   );
 }

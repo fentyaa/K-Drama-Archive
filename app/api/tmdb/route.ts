@@ -12,10 +12,18 @@ async function tmdb(path: string, q: Record<string, string> = {}, fresh = false)
   if (!long) u.searchParams.set("api_key", key);
   const r = await fetch(u, {
     headers: long ? { Authorization: `Bearer ${key}` } : {},
-    ...(fresh ? { cache: "no-store" as const } : { next: { revalidate: 1800 } }),
+    ...(fresh ? { cache: "no-store" as const } : { next: { revalidate: 300 } }),
   });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
+}
+
+function cachedJson(data: unknown, fresh: boolean, sMaxAge = 300) {
+  return Response.json(data, {
+    headers: {
+      "Cache-Control": fresh ? "no-store" : `public, s-maxage=${sMaxAge}, stale-while-revalidate=1800`,
+    },
+  });
 }
 const TMDB_GENRES: Record<number, string> = {
   10759: "Aksi", 28: "Aksi", 12: "Petualangan", 16: "Animasi", 35: "Komedi", 80: "Kriminal",
@@ -272,13 +280,13 @@ export async function GET(req: Request) {
         return best ? { id: best.id, key: best.key, name: best.name || best.type || "Video", type: best.type || "Trailer", seasonLabel } : null;
       };
       if (kind === "movie") {
-        const res = await tmdb(`movie/${videos}/videos`);
+        const res = await tmdb(`movie/${videos}/videos`, {}, fresh);
         const hit = pickBest(res.results);
-        return Response.json(hit ? [hit] : []);
+        return cachedJson(hit ? [hit] : [], fresh, 900);
       }
       const [seriesRes, details] = await Promise.all([
-        tmdb(`tv/${videos}/videos`),
-        tmdb(`tv/${videos}`).catch(() => ({ seasons: [] })),
+        tmdb(`tv/${videos}/videos`, {}, fresh),
+        tmdb(`tv/${videos}`, {}, fresh).catch(() => ({ seasons: [] })),
       ]);
       const seasonNums = ((details?.seasons ?? []) as { season_number: number }[])
         .map((s) => s.season_number)
@@ -286,14 +294,14 @@ export async function GET(req: Request) {
       if (seasonNums.length <= 1) {
         let hit = pickBest(seriesRes.results);
         if (!hit && seasonNums[0]) {
-          const s1 = await tmdb(`tv/${videos}/season/${seasonNums[0]}/videos`).catch(() => ({ results: [] }));
+          const s1 = await tmdb(`tv/${videos}/season/${seasonNums[0]}/videos`, {}, fresh).catch(() => ({ results: [] }));
           hit = pickBest(s1.results);
         }
-        return Response.json(hit ? [hit] : []);
+        return cachedJson(hit ? [hit] : [], fresh, 900);
       }
       const seasonVids = await Promise.all(
         seasonNums.map(async (n) => {
-          const r = await tmdb(`tv/${videos}/season/${n}/videos`).catch(() => ({ results: [] }));
+          const r = await tmdb(`tv/${videos}/season/${n}/videos`, {}, fresh).catch(() => ({ results: [] }));
           return pickBest(r.results, `Season ${n}`);
         })
       );
@@ -302,7 +310,7 @@ export async function GET(req: Request) {
         const fallback = pickBest(seriesRes.results, "Season 1");
         if (fallback && !out.some((x) => x.key === fallback.key)) out.unshift(fallback);
       }
-      return Response.json(out);
+      return cachedJson(out, fresh, 900);
     }
     if (newReleases) {
       const now = new Date();
@@ -370,7 +378,7 @@ export async function GET(req: Request) {
           pop: v.popularity ?? 0,
         }));
       const items = [...tvItems, ...mvItems].sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.pop - a.pop);
-      return Response.json({ year: y, month: m, items });
+      return cachedJson({ year: y, month: m, items }, fresh);
     }
     if (discover) {
       const p = Math.max(1, Math.min(20, +(sp.get("page") || "1") || 1));
@@ -393,7 +401,7 @@ export async function GET(req: Request) {
         pop: v.popularity ?? 0,
       }));
       const items = [...tvItems, ...mvItems].sort((a, b) => b.pop - a.pop);
-      return Response.json({ page: p, items });
+      return cachedJson({ page: p, items }, fresh);
     }
     if (inferGenre && /^\d+$/.test(inferGenre)) {
       const kind = sp.get("media") === "Movie" ? "movie" : "tv";
@@ -403,12 +411,12 @@ export async function GET(req: Request) {
       const seasons = kind === "tv" ? extractSeasons(d) : undefined;
       const nextSeason = kind === "tv" ? extractNextSeason(d) : undefined;
       const airInfo = extractAiring(d, kind === "movie" ? "Movie" : "Drama");
-      return Response.json({
+      return cachedJson({
         genres: inferArchiveGenres(genreIds, kwList, d.overview || ""),
         ...(seasons ? { seasons } : {}),
         ...(nextSeason ? { nextSeason } : {}),
         ...airInfo,
-      });
+      }, fresh);
     }
     if (topCast !== null) {
       const pairs = topCast.split(",").map((p) => p.split(":")).filter(([id]) => /^\d+$/.test(id)).slice(0, 100);
@@ -430,13 +438,13 @@ export async function GET(req: Request) {
         .map((c) => ({ ...c, total: c.ids.length }))
         .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
         .slice(0, 12);
-      return Response.json(ranked);
+      return cachedJson(ranked, fresh, 900);
     }
     if (images && /^\d+$/.test(images)) {
-      return Response.json(await getImages(+images, sp.get("media") === "Movie" ? "Movie" : "Drama"));
+      return cachedJson(await getImages(+images, sp.get("media") === "Movie" ? "Movie" : "Drama"), fresh, 1800);
     }
     if (credits && /^\d+$/.test(credits)) {
-      return Response.json(await getCast(+credits, sp.get("media") === "Movie" ? "Movie" : "Drama"));
+      return cachedJson(await getCast(+credits, sp.get("media") === "Movie" ? "Movie" : "Drama"), fresh, 1800);
     }
     if (actor) {
       const res = await tmdb("search/person", { query: actor });
@@ -452,7 +460,7 @@ export async function GET(req: Request) {
       return Response.json(items);
     }
     if (actorRec && /^\d+$/.test(actorRec)) {
-      return Response.json(await getActorWorks(+actorRec));
+      return cachedJson(await getActorWorks(+actorRec), fresh, 900);
     }
     if (castRecs !== null) {
       const pairs = castRecs.split(",").map((p) => p.split(":")).filter(([id]) => /^\d+$/.test(id)).slice(0, 5);
@@ -468,7 +476,7 @@ export async function GET(req: Request) {
       }
       const topActors = [...actorMap.values()].sort((a, b) => b.weight - a.weight).slice(0, 6);
       const groups = await Promise.all(topActors.map(async (entry) => ({ ...entry, items: await getActorWorks(entry.actor.id) })));
-      return Response.json(groups);
+      return cachedJson(groups, fresh, 900);
     }
     if (search) {
       const res = await tmdb("search/multi", { query: search });
@@ -486,12 +494,12 @@ export async function GET(req: Request) {
       return Response.json(items);
     }
     if (ids !== null) {
-      const lists = await Promise.all(ids.split(",").filter((i) => /^\d+$/.test(i)).slice(0, 10).map(async (id) => ({ id: +id, r: (await tmdb(`tv/${id}/recommendations`)).results })));
-      return Response.json(lists.map((l) => ({ from: l.id, items: l.r.filter((v: any) => v.original_language === "ko").map((v: any) => ({ ...meta(v), title: v.name })) })));
+      const lists = await Promise.all(ids.split(",").filter((i) => /^\d+$/.test(i)).slice(0, 10).map(async (id) => ({ id: +id, r: (await tmdb(`tv/${id}/recommendations`, {}, fresh)).results })));
+      return cachedJson(lists.map((l) => ({ from: l.id, items: l.r.filter((v: any) => v.original_language === "ko").map((v: any) => ({ ...meta(v), title: v.name })) })), fresh, 900);
     }
     const out: Record<string, ReturnType<typeof meta> & { seasons?: ReturnType<typeof extractSeasons>; nextSeason?: ReturnType<typeof extractNextSeason>; airing?: "ongoing" | "ended" | "upcoming"; nextEp?: { season: number; episode: number; date: string } }> = {};
-    for (let i = 0; i < seed.length; i += 10)
-      await Promise.all(seed.slice(i, i + 10).map(async (x) => {
+    for (let i = 0; i < seed.length; i += 24)
+      await Promise.all(seed.slice(i, i + 24).map(async (x) => {
         const kind = x.type === "Movie" ? "movie" : "tv";
         if (x.tmdbId) {
           const raw = await tmdb(`${kind}/${x.tmdbId}`, {}, fresh);
@@ -515,7 +523,7 @@ export async function GET(req: Request) {
           out[x.title] = { ...meta(hit), ...(seasons ? { seasons } : {}), ...(nextSeason ? { nextSeason } : {}), ...airInfo };
         }
       }));
-    return Response.json(out);
+    return cachedJson(out, fresh);
   } catch {
     return Response.json({ error: "TMDB gagal merespons. Cek API key dan koneksi." }, { status: 502 });
   }
@@ -529,9 +537,9 @@ export async function POST(req: Request) {
     const items = Array.isArray(body?.items) ? (body.items as { id: number; type?: string }[]).slice(0, 60) : [];
     const byId: Record<string, ReturnType<typeof meta> & { seasons?: ReturnType<typeof extractSeasons>; nextSeason?: ReturnType<typeof extractNextSeason>; airing?: "ongoing" | "ended" | "upcoming"; nextEp?: { season: number; episode: number; date: string } }> = {};
 
-    for (let i = 0; i < items.length; i += 10) {
+    for (let i = 0; i < items.length; i += 24) {
       await Promise.all(
-        items.slice(i, i + 10).map(async (it) => {
+        items.slice(i, i + 24).map(async (it) => {
           if (!it?.id || !Number.isFinite(+it.id)) return;
           const media = it.type === "Movie" ? "Movie" : "Drama";
           const kind = media === "Movie" ? "movie" : "tv";

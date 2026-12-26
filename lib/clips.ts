@@ -80,7 +80,15 @@ function syncYtClipsServer(next: YtClip[]) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ytClips: next }),
     keepalive: true,
-  }).catch(() => {});
+  })
+    .then(async (r) => {
+      if (!r.ok || typeof window === "undefined") return;
+      const d = await r.json().catch(() => null);
+      if (d && typeof d.updatedAt === "number") {
+        window.dispatchEvent(new CustomEvent("kdrama-archive-synced", { detail: { updatedAt: d.updatedAt, ytClips: next } }));
+      }
+    })
+    .catch(() => {});
 }
 
 export function addYtClip(clip: Omit<YtClip, "id" | "added">): YtClip {
