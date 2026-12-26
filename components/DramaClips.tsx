@@ -45,7 +45,7 @@ export default function DramaClips({ title, tmdbId, media }: { title: string; tm
     if (tmdbId) {
       const k = `${media}-${tmdbId}`;
       const cached = videoCache.get(k);
-      if (cached) {
+      if (cached && cached.length > 0) {
         setTmdbVideos(cached);
       } else {
         setVidLoading(true);
@@ -53,7 +53,7 @@ export default function DramaClips({ title, tmdbId, media }: { title: string; tm
           .then((r) => (r.ok ? r.json() : []))
           .then((d) => {
             if (!cancelled && Array.isArray(d)) {
-              videoCache.set(k, d);
+              if (d.length > 0) videoCache.set(k, d);
               setTmdbVideos(d);
             }
           })

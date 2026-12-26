@@ -273,19 +273,26 @@ export async function GET(req: Request) {
     if (videos && /^\d+$/.test(videos)) {
       const kind = sp.get("media") === "Movie" ? "movie" : "tv";
       const order: Record<string, number> = { Trailer: 3, Teaser: 2, Clip: 1 };
+      const langScore = (l?: string | null) => (l === "en" ? 2 : l === "ko" ? 1 : 0);
+      const vidQuery = { include_video_language: "en,ko,null" };
       const pickBest = (results: any[] = [], seasonLabel = "") => {
         const best = results
           .filter((v: any) => v.site === "YouTube" && v.key)
-          .sort((a: any, b: any) => Number(Boolean(b.official)) - Number(Boolean(a.official)) || (order[b.type] ?? 0) - (order[a.type] ?? 0))[0];
+          .sort(
+            (a: any, b: any) =>
+              Number(Boolean(b.official)) - Number(Boolean(a.official)) ||
+              (order[b.type] ?? 0) - (order[a.type] ?? 0) ||
+              langScore(b.iso_639_1) - langScore(a.iso_639_1)
+          )[0];
         return best ? { id: best.id, key: best.key, name: best.name || best.type || "Video", type: best.type || "Trailer", seasonLabel } : null;
       };
       if (kind === "movie") {
-        const res = await tmdb(`movie/${videos}/videos`, {}, fresh);
+        const res = await tmdb(`movie/${videos}/videos`, vidQuery, fresh);
         const hit = pickBest(res.results);
-        return cachedJson(hit ? [hit] : [], fresh, 900);
+        return cachedJson(hit ? [hit] : [], fresh, hit ? 900 : 60);
       }
       const [seriesRes, details] = await Promise.all([
-        tmdb(`tv/${videos}/videos`, {}, fresh),
+        tmdb(`tv/${videos}/videos`, vidQuery, fresh),
         tmdb(`tv/${videos}`, {}, fresh).catch(() => ({ seasons: [] })),
       ]);
       const seasonNums = ((details?.seasons ?? []) as { season_number: number }[])
@@ -294,14 +301,14 @@ export async function GET(req: Request) {
       if (seasonNums.length <= 1) {
         let hit = pickBest(seriesRes.results);
         if (!hit && seasonNums[0]) {
-          const s1 = await tmdb(`tv/${videos}/season/${seasonNums[0]}/videos`, {}, fresh).catch(() => ({ results: [] }));
+          const s1 = await tmdb(`tv/${videos}/season/${seasonNums[0]}/videos`, vidQuery, fresh).catch(() => ({ results: [] }));
           hit = pickBest(s1.results);
         }
-        return cachedJson(hit ? [hit] : [], fresh, 900);
+        return cachedJson(hit ? [hit] : [], fresh, hit ? 900 : 60);
       }
       const seasonVids = await Promise.all(
         seasonNums.map(async (n) => {
-          const r = await tmdb(`tv/${videos}/season/${n}/videos`, {}, fresh).catch(() => ({ results: [] }));
+          const r = await tmdb(`tv/${videos}/season/${n}/videos`, vidQuery, fresh).catch(() => ({ results: [] }));
           return pickBest(r.results, `Season ${n}`);
         })
       );
@@ -310,7 +317,7 @@ export async function GET(req: Request) {
         const fallback = pickBest(seriesRes.results, "Season 1");
         if (fallback && !out.some((x) => x.key === fallback.key)) out.unshift(fallback);
       }
-      return cachedJson(out, fresh, 900);
+      return cachedJson(out, fresh, out.length ? 900 : 60);
     }
     if (newReleases) {
       const now = new Date();

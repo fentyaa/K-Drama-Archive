@@ -678,6 +678,52 @@ export default function App() {
     } catch { setAddErr("Gagal terhubung ke TMDB."); }
     finally { setSearching(false); }
   }
+  async function enrichCustomItem(title: string, hintId?: number, hintType: "Drama" | "Movie" = "Drama") {
+    try {
+      let id = hintId;
+      let kind = hintType;
+      let baseMeta: Partial<Meta> | undefined;
+      let inferred: string[] | undefined;
+      if (!id) {
+        const sr = await fetch(`/api/tmdb?search=${encodeURIComponent(title)}`);
+        if (!sr.ok) return;
+        const hits = (await sr.json()) as SearchHit[];
+        const best = hits.find((h) => h.lang === "ko" && h.title.toLowerCase() === title.toLowerCase()) ?? hits.find((h) => h.lang === "ko") ?? hits[0];
+        if (!best?.id) return;
+        id = best.id;
+        kind = best.type;
+        baseMeta = { id: best.id, poster: best.poster, year: best.year, date: best.date, overview: best.overview };
+        inferred = best.archiveGenres;
+      }
+      const ir = await fetch(`/api/tmdb?inferGenre=${id}&media=${kind}`);
+      const d = ir.ok ? await ir.json() : null;
+      // Warm trailer endpoint so clips/trailers are ready right away
+      fetch(`/api/tmdb?videos=${id}&media=${kind}`).catch(() => { });
+      const latest = diskRef.current.custom;
+      let changed = false;
+      const updated = latest.map((x) => {
+        if (x.title.toLowerCase() !== title.toLowerCase()) return x;
+        const nextMeta: Meta = {
+          ...(x.meta ?? { id: id!, poster: null, year: "", overview: "" }),
+          ...(baseMeta ?? {}),
+          ...(Array.isArray(d?.seasons) ? { seasons: d.seasons } : {}),
+          ...(d?.nextSeason ? { nextSeason: d.nextSeason } : {}),
+          ...(d?.airing ? { airing: d.airing } : {}),
+          ...(d?.nextEp ? { nextEp: d.nextEp } : {}),
+        };
+        const nextGenres = Array.isArray(d?.genres) && d.genres.length ? d.genres : (!x.genres.length && inferred?.length ? inferred : x.genres);
+        if (JSON.stringify(x.meta) === JSON.stringify(nextMeta) && JSON.stringify(x.genres) === JSON.stringify(nextGenres) && x.type === kind) return x;
+        changed = true;
+        return { ...x, type: kind, genres: nextGenres, meta: nextMeta };
+      });
+      if (changed) {
+        setCustom(updated);
+        try { localStorage.setItem("archive-custom", JSON.stringify(updated)); } catch { }
+        syncDisk({ custom: updated });
+      }
+    } catch { }
+  }
+
   function addTitle(e: React.FormEvent) {
     e.preventDefault();
     const title = form.title.trim();
@@ -686,6 +732,7 @@ export default function App() {
     const item: Item = { title, genres: form.genres, type: form.type, status: form.status, rating: form.rating, favorite: form.favorite, ...(form.watchYear ? { watchYear: form.watchYear } : {}), added: Date.now(), meta: form.meta, custom: true };
     saveCustom([...custom, item]);
     closeAdd();
+    enrichCustomItem(title, item.meta?.id, item.type);
   }
   function removeCustom(title: string) {
     const nextCustom = custom.filter((x) => x.title !== title);
@@ -767,20 +814,33 @@ export default function App() {
 
   function quickAddWatchlist(r: Rec) {
     if (all.some((x) => x.title.toLowerCase() === r.title.toLowerCase())) return;
+    const kind = r.type ?? "Drama";
+    const matched = (r.genres ?? r.archiveGenres ?? []).filter((g) => GENRES.includes(g));
     const item: Item = {
       title: r.title,
-      genres: r.archiveGenres?.length ? r.archiveGenres : [GENRES[0]],
-      type: r.type ?? "Drama",
+      genres: matched.length ? matched : [GENRES[0]],
+      type: kind,
       status: "Watchlist",
       rating: 0,
       favorite: false,
       added: Date.now(),
-      meta: { id: r.id, poster: r.poster, year: r.year, date: r.date, overview: r.overview },
+      meta: {
+        id: r.id,
+        poster: r.poster,
+        year: r.year,
+        date: r.date,
+        overview: r.overview,
+        ...(r.seasons ? { seasons: r.seasons } : {}),
+        ...(r.nextSeason ? { nextSeason: r.nextSeason } : {}),
+        ...(r.airing ? { airing: r.airing } : {}),
+        ...(r.nextEp ? { nextEp: r.nextEp } : {}),
+      },
       custom: true,
     };
     saveCustom([...custom, item]);
     setRecs((prev) => (prev ? prev.filter((x) => x.id !== r.id) : prev));
     setNewReleaseSpot((prev) => ({ ...prev, items: prev.items.filter((x) => x.id !== r.id) }));
+    enrichCustomItem(r.title, r.id, kind);
   }
 
   function buildInterestScoring() {
@@ -1363,7 +1423,7 @@ export default function App() {
                     </>
                   );
                 })()}
-                {list && shown.length ? <ul>{shown.map((x) => <li key={x.title}><button onClick={() => setOpen(x.title)} className="line flex w-full items-center justify-between gap-3 border-x-0 border-t-0 py-3 text-left"><span>{x.title}</span><span className="flex flex-wrap items-center justify-end gap-2 text-sm"><span className="muted">{[fmtItemRelease(x), x.genres.join(", "), x.rating ? "★ " + x.rating : ""].filter(Boolean).join(" • ")}</span>{x.meta?.airing && <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${AIRING_META[x.meta.airing].pill}`}>{AIRING_META[x.meta.airing].label}</span>}<span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_META[x.status].activeBtn}`}>{x.status}</span></span></button></li>)}</ul> : grid(shown, "Tidak ada judul yang cocok dengan filter ini.", Boolean(q || f.genre || f.year || f.airing || f.type || f.rating || f.status || f.fav || f.nextSeason) ? resetColFilters : undefined)}
+                {list && shown.length ? <ul>{shown.map((x) => <li key={x.title}><button onClick={() => setOpen(x.title)} className="line flex w-full flex-col items-start gap-1.5 border-x-0 border-t-0 py-3 text-left sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="font-medium">{x.title}</span><span className="flex flex-wrap items-center gap-1.5 text-xs sm:justify-end sm:gap-2 sm:text-sm"><span className="muted">{[fmtItemRelease(x), x.genres.join(", "), x.rating ? "★ " + x.rating : ""].filter(Boolean).join(" • ")}</span>{x.meta?.airing && <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${AIRING_META[x.meta.airing].pill}`}>{AIRING_META[x.meta.airing].label}</span>}<span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_META[x.status].activeBtn}`}>{x.status}</span></span></button></li>)}</ul> : grid(shown, "Tidak ada judul yang cocok dengan filter ini.", Boolean(q || f.genre || f.year || f.airing || f.type || f.rating || f.status || f.fav || f.nextSeason) ? resetColFilters : undefined)}
               </>}
               {page === "Analytics" && <div className="grid gap-6 xl:grid-cols-2">
                 {chart("Genre favorit", tally((x) => x.genres))}{chart("Tahun rilis", tally((x) => itemReleaseYears(x)).sort((a, b) => a.name.localeCompare(b.name)))}
@@ -1566,8 +1626,8 @@ export default function App() {
                 )}
                 {recLoading && <p className="muted mt-5 text-sm">Menyiapkan rekomendasi otomatis...</p>}
                 <div className="mt-5 grid gap-5 lg:grid-cols-2">{!recLoading && shownRecs.map((r) => (
-                  <article key={r.id} className="line flex gap-4 rounded-2xl bg-[var(--surface)]/80 p-3">
-                    {r.poster ? <img src={img(r.poster)} alt={r.title} className="w-24 shrink-0 self-start rounded-xl" /> : <div className="line flex h-36 w-24 shrink-0 items-center justify-center rounded-xl text-xs muted">No poster</div>}
+                  <article key={r.id} className="line flex gap-3 rounded-2xl bg-[var(--surface)]/80 p-3 sm:gap-4">
+                    {r.poster ? <img src={img(r.poster)} alt={r.title} className="w-20 shrink-0 self-start rounded-xl sm:w-24" /> : <div className="line flex h-32 w-20 shrink-0 items-center justify-center rounded-xl text-xs muted sm:h-36 sm:w-24">No poster</div>}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h3 className="num text-lg">{r.title}</h3>
