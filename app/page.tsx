@@ -1425,7 +1425,7 @@ export default function App() {
                 })()}
                 {list && shown.length ? <ul>{shown.map((x) => <li key={x.title}><button onClick={() => setOpen(x.title)} className="line flex w-full flex-col items-start gap-1.5 border-x-0 border-t-0 py-3 text-left sm:flex-row sm:items-center sm:justify-between sm:gap-3"><span className="font-medium">{x.title}</span><span className="flex flex-wrap items-center gap-1.5 text-xs sm:justify-end sm:gap-2 sm:text-sm"><span className="muted">{[fmtItemRelease(x), x.genres.join(", "), x.rating ? "★ " + x.rating : ""].filter(Boolean).join(" • ")}</span>{x.meta?.airing && <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${AIRING_META[x.meta.airing].pill}`}>{AIRING_META[x.meta.airing].label}</span>}<span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_META[x.status].activeBtn}`}>{x.status}</span></span></button></li>)}</ul> : grid(shown, "Tidak ada judul yang cocok dengan filter ini.", Boolean(q || f.genre || f.year || f.airing || f.type || f.rating || f.status || f.fav || f.nextSeason) ? resetColFilters : undefined)}
               </>}
-              {page === "Analytics" && <div className="grid gap-6 xl:grid-cols-2">
+              {page === "Analytics" && <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
                 {chart("Genre favorit", tally((x) => x.genres))}{chart("Tahun rilis", tally((x) => itemReleaseYears(x)).sort((a, b) => a.name.localeCompare(b.name)))}
                 {chart("Status tontonan", tally((x) => x.status))}{chart("Distribusi rating", tally((x) => x.rating ? "★ " + x.rating : undefined).sort((a, b) => a.name.localeCompare(b.name)))}
                 <section className="min-w-0 xl:col-span-2">
@@ -1440,11 +1440,11 @@ export default function App() {
                           <Bar dataKey="total" fill={theme.accent} activeBar={{ fill: theme.soft }} radius={[6, 6, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
-                      <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                         {topCast.map((a) => {
                           const titles = all.filter((x) => x.meta?.id && a.ids.includes(x.meta.id)).map((x) => x.title);
                           return (
-                            <button key={a.id} type="button" onClick={() => recommendByActor(a)} className="line flex items-center gap-3 rounded-xl bg-[var(--surface)] p-3 text-left transition hover:border-[var(--accent)]">
+                            <button key={a.id} type="button" onClick={() => recommendByActor(a)} className="line flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-xl bg-[var(--surface)] p-3 text-left transition hover:border-[var(--accent)]">
                               <ActorAvatar name={a.name} photo={a.photo} />
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center justify-between gap-2">
@@ -1549,9 +1549,9 @@ export default function App() {
                         Lihat semua →
                       </button>
                     </div>
-                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                       {newReleaseSpot.items.map((r) => (
-                        <div key={r.id} className="line flex gap-2.5 rounded-xl bg-[var(--bg)] p-2">
+                        <div key={r.id} className="line flex min-w-0 gap-2.5 rounded-xl bg-[var(--bg)] p-2">
                           {r.poster ? <img src={img(r.poster)} alt={r.title} className="h-20 w-14 shrink-0 rounded-lg object-cover" /> : <div className="line flex h-20 w-14 shrink-0 items-center justify-center rounded-lg text-[10px] muted">No img</div>}
                           <div className="min-w-0 flex-1 flex flex-col">
                             <div className="flex items-start justify-between gap-1">
@@ -1625,8 +1625,8 @@ export default function App() {
                   </div>
                 )}
                 {recLoading && <p className="muted mt-5 text-sm">Menyiapkan rekomendasi otomatis...</p>}
-                <div className="mt-5 grid gap-5 lg:grid-cols-2">{!recLoading && shownRecs.map((r) => (
-                  <article key={r.id} className="line flex gap-3 rounded-2xl bg-[var(--surface)]/80 p-3 sm:gap-4">
+                <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">{!recLoading && shownRecs.map((r) => (
+                  <article key={r.id} className="line flex min-w-0 gap-3 rounded-2xl bg-[var(--surface)]/80 p-3 sm:gap-4">
                     {r.poster ? <img src={img(r.poster)} alt={r.title} className="w-20 shrink-0 self-start rounded-xl sm:w-24" /> : <div className="line flex h-32 w-20 shrink-0 items-center justify-center rounded-xl text-xs muted sm:h-36 sm:w-24">No poster</div>}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1705,9 +1705,9 @@ export default function App() {
                   <button type="button" className="btn flex items-center gap-1.5 text-sm" onClick={() => { setCollageDrama(undefined); setCollageOpen(true); }}><LayoutGrid size={15} /> Buat Kolase Baru</button>
                 </div>
                 {collages.length ? (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {collages.map((c) => (
-                      <article key={c.id} className="line flex flex-col overflow-hidden rounded-2xl bg-[var(--surface)]">
+                      <article key={c.id} className="line flex min-w-0 flex-col overflow-hidden rounded-2xl bg-[var(--surface)]">
                         <button type="button" onClick={() => setCollagePreview(c)} className="bg-[var(--bg)] p-2">
                           <img src={c.dataUrl} alt={c.title} className="aspect-[4/5] w-full rounded-xl object-contain" />
                         </button>
