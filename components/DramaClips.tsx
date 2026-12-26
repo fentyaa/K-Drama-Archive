@@ -124,12 +124,12 @@ export default function DramaClips({ title, tmdbId, media }: { title: string; tm
 
   return (
     <div className="mt-5 border-t border-white/10 pt-4">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--soft)]">
           <Film size={13} /> Cuplikan &amp; Trailer
         </p>
-        <button type="button" onClick={() => setAdding(!adding)} className="field flex items-center gap-1 px-2.5 py-1 text-[11px] hover:border-[var(--accent)]">
-          {adding ? <><X size={12} /> Tutup form</> : <><Plus size={12} /> Tambah Klip 10–15d</>}
+        <button type="button" onClick={() => setAdding(!adding)} className="field flex shrink-0 items-center gap-1 px-2.5 py-1 text-[11px] hover:border-[var(--accent)]">
+          {adding ? <><X size={12} /> Tutup</> : <><Plus size={12} /> <span className="hidden sm:inline">Tambah Klip 10–15d</span><span className="sm:hidden">Klip 10–15d</span></>}
         </button>
       </div>
 

@@ -1758,13 +1758,13 @@ export default function App() {
       </div>
       {current && <div className="fixed inset-0 z-20 grid place-items-center bg-black/75 p-2.5 backdrop-blur-xs sm:p-4" onClick={() => setOpen(null)}>
         <motion.div role="dialog" aria-label={current.title} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} onClick={(e) => e.stopPropagation()} className="line max-h-[92dvh] w-full max-w-2xl overflow-auto rounded-2xl bg-[var(--card)] p-4 shadow-2xl sm:p-6">
-          <div className="flex flex-row gap-3.5 sm:gap-4">
-            {current.meta?.poster && <button type="button" className="shrink-0 self-start" onClick={() => setLightbox({ url: current.meta!.poster!, title: current.title, kind: "Poster" })}><img src={img(current.meta.poster)} alt={current.title} className="w-24 rounded-xl shadow-lg sm:w-32" /></button>}
-            <div className="min-w-0 flex-1">
+          <div className={current.meta?.poster ? "grid grid-cols-[96px_minmax(0,1fr)] gap-x-3.5 gap-y-3 sm:grid-cols-[128px_minmax(0,1fr)] sm:gap-x-5" : "grid grid-cols-1 gap-y-3"}>
+            {current.meta?.poster && <button type="button" className="shrink-0 self-start sm:row-span-2" onClick={() => setLightbox({ url: current.meta!.poster!, title: current.title, kind: "Poster" })}><img src={img(current.meta.poster)} alt={current.title} className="w-24 rounded-xl shadow-lg sm:w-32" /></button>}
+            <div className="min-w-0">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="!mt-0 !mb-0.5">{current.title}</h2>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h2 className="!mt-0 !mb-0.5 leading-snug">{current.title}</h2>
                     {current.meta?.airing && (
                       <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${AIRING_META[current.meta.airing].pill}`}>
                         {current.meta.airing === "ended" ? "Sudah Tamat" : current.meta.airing === "ongoing" ? "On Going" : "Segera Tayang"}
@@ -1778,46 +1778,52 @@ export default function App() {
                       {current.meta.seasons.map((s) => `S${s.season} (${s.year})`).join(" • ")}
                     </p>
                   )}
-                  {current.meta?.nextSeason && (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-2 text-xs">
-                      <span className="flex items-center gap-1.5 text-fuchsia-100">
-                        <CalendarClock size={14} className="shrink-0 text-fuchsia-300" />
-                        <span>
-                          <b>Season {current.meta.nextSeason.season}</b>{" "}
-                          {current.meta.nextSeason.state === "scheduled" && current.meta.nextSeason.date
-                            ? `dijadwalkan tayang ${fmtRelease(current.meta.nextSeason.date) || current.meta.nextSeason.date}`
-                            : `dikonfirmasi / dalam produksi`}
-                          {current.meta.nextSeason.episodes ? ` (${current.meta.nextSeason.episodes} ep)` : ""}
-                          {current.meta.nextSeason.tmdbStatus ? ` • TMDB: ${current.meta.nextSeason.tmdbStatus}` : ""}
-                        </span>
-                      </span>
-                      {current.meta.id > 0 && (
-                        <a
-                          href={`https://www.themoviedb.org/tv/${current.meta.id}/seasons`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-fuchsia-200 hover:underline"
-                        >
-                          Info TMDB <ExternalLink size={11} />
-                        </a>
-                      )}
-                    </div>
+                </div>
+                <button type="button" className="muted shrink-0 rounded-lg p-1 hover:text-white" aria-label="Tutup" onClick={() => setOpen(null)}><X size={18} /></button>
+              </div>
+              {current.meta?.nextSeason && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-2 text-xs">
+                  <span className="flex items-center gap-1.5 text-fuchsia-100">
+                    <CalendarClock size={14} className="shrink-0 text-fuchsia-300" />
+                    <span>
+                      <b>Season {current.meta.nextSeason.season}</b>{" "}
+                      {current.meta.nextSeason.state === "scheduled" && current.meta.nextSeason.date
+                        ? `dijadwalkan tayang ${fmtRelease(current.meta.nextSeason.date) || current.meta.nextSeason.date}`
+                        : `dikonfirmasi / dalam produksi`}
+                      {current.meta.nextSeason.episodes ? ` (${current.meta.nextSeason.episodes} ep)` : ""}
+                      {current.meta.nextSeason.tmdbStatus ? ` • TMDB: ${current.meta.nextSeason.tmdbStatus}` : ""}
+                    </span>
+                  </span>
+                  {current.meta.id > 0 && (
+                    <a
+                      href={`https://www.themoviedb.org/tv/${current.meta.id}/seasons`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-fuchsia-200 hover:underline"
+                    >
+                      Info TMDB <ExternalLink size={11} />
+                    </a>
                   )}
                 </div>
-                <button type="button" className="muted rounded-lg p-1 hover:text-white" aria-label="Tutup" onClick={() => setOpen(null)}><X size={18} /></button>
-              </div>
-              <p className="muted mt-3 text-sm leading-relaxed">{current.meta?.overview || "Sinopsis belum tersedia."}</p>
-              <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Status tontonan">
-                {STATUS.map((s) => (
-                  <button key={s} type="button" onClick={() => save(current, { status: s })} aria-pressed={current.status === s} className={"line flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition " + (current.status === s ? STATUS_META[s].activeBtn : "bg-[var(--surface)] muted hover:text-white")}>
-                    <span className={`h-2 w-2 rounded-full ${STATUS_META[s].dot}`} />
-                    {s}
-                  </button>
-                ))}
-                <select aria-label="Rating" className="field py-1.5 text-xs" value={current.rating} onChange={(e) => save(current, { rating: +e.target.value })}>{[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n ? "★ " + n : "Belum dinilai"}</option>)}</select>
-                <select aria-label="Tahun ditonton" className="field py-1.5 text-xs" value={current.watchYear || ""} onChange={(e) => save(current, { watchYear: e.target.value || undefined })}><option value="">Thn tonton</option>{WATCH_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
-                <button className="field flex items-center gap-1 py-1.5 text-xs" aria-pressed={current.favorite} onClick={() => save(current, { favorite: !current.favorite })}><Heart size={13} className={current.favorite ? "fill-[var(--soft)] text-[var(--soft)]" : ""} /> {current.favorite ? "Favorit" : "Favoritkan"}</button>
-                {current.custom && <button className="field flex items-center gap-1 py-1.5 text-xs text-red-300" onClick={() => removeCustom(current.title)}><Trash2 size={13} /> Hapus</button>}
+              )}
+            </div>
+            <div className={current.meta?.poster ? "col-span-2 min-w-0 sm:col-span-1 sm:col-start-2" : "min-w-0"}>
+              <p className="muted text-sm leading-relaxed">{current.meta?.overview || "Sinopsis belum tersedia."}</p>
+              <div className="mt-3.5 flex flex-col gap-2" role="group" aria-label="Status tontonan">
+                <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap">
+                  {STATUS.map((s) => (
+                    <button key={s} type="button" onClick={() => save(current, { status: s })} aria-pressed={current.status === s} className={"line flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 " + (current.status === s ? STATUS_META[s].activeBtn : "bg-[var(--surface)] muted hover:text-white")}>
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_META[s].dot}`} />
+                      <span className="truncate">{s}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select aria-label="Rating" className="field flex-1 py-1.5 text-xs sm:flex-none" value={current.rating} onChange={(e) => save(current, { rating: +e.target.value })}>{[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n ? "★ " + n : "Belum dinilai"}</option>)}</select>
+                  <select aria-label="Tahun ditonton" className="field flex-1 py-1.5 text-xs sm:flex-none" value={current.watchYear || ""} onChange={(e) => save(current, { watchYear: e.target.value || undefined })}><option value="">Thn tonton</option>{WATCH_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+                  <button className="field flex items-center justify-center gap-1 px-3 py-1.5 text-xs" aria-pressed={current.favorite} onClick={() => save(current, { favorite: !current.favorite })}><Heart size={13} className={current.favorite ? "fill-[var(--soft)] text-[var(--soft)]" : ""} /> {current.favorite ? "Favorit" : "Favoritkan"}</button>
+                  {current.custom && <button className="field flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs text-red-300" onClick={() => removeCustom(current.title)}><Trash2 size={13} /> Hapus</button>}
+                </div>
               </div>
             </div>
           </div>
@@ -1901,7 +1907,7 @@ export default function App() {
                       <Upload size={12} /> Upload {modalImgTab === "Tersimpan" ? "Core" : modalImgTab}
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => { uploadLocalImage(current.title, e.target.files?.[0], modalImgTab === "Poster" ? "Poster" : "Core"); e.target.value = ""; }} />
                     </label>
-                    <input className="field min-w-44 flex-1 py-1 text-xs" placeholder="Atau tempel URL gambar..." aria-label="URL gambar" value={customImgUrl} onChange={(e) => setCustomImgUrl(e.target.value)} />
+                    <input className="field min-w-0 w-full flex-1 py-1 text-xs sm:min-w-44" placeholder="Atau tempel URL gambar..." aria-label="URL gambar" value={customImgUrl} onChange={(e) => setCustomImgUrl(e.target.value)} />
                     {customImgUrl.trim() && <button type="button" className="btn py-1 text-xs" onClick={() => addUrlImage(current.title, customImgUrl, modalImgTab === "Poster" ? "Poster" : "Core")}>Simpan URL</button>}
                     <button type="button" className="field flex items-center gap-1 px-2.5 py-1 text-xs hover:border-[var(--accent)]" onClick={() => { setCollageDrama(current.title); setCollageOpen(true); }}><LayoutGrid size={12} /> Buat Kolase</button>
                   </div>
