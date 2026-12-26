@@ -1181,7 +1181,7 @@ export default function App() {
                         </div>
                       </div>
                       {colFilterOpen && (
-                        <div className="line mb-3 grid grid-cols-2 gap-2.5 rounded-2xl bg-[var(--surface)] p-3 sm:grid-cols-3 lg:grid-cols-5">
+                        <div className="line mb-3 grid grid-cols-2 gap-2.5 rounded-2xl bg-[var(--surface)] p-3 sm:grid-cols-5">
                           <div>
                             <p className="muted mb-1 text-[11px] font-medium">Genre</p>
                             {select("genre", "Semua", [...new Set(all.flatMap((x) => x.genres))])}
@@ -1263,7 +1263,7 @@ export default function App() {
               </div>}
               {page === "Recommendations" && <>
                 {(() => {
-                  const activeFilters = [recF.genre, recF.year, recF.airing, recF.type, recF.sort !== "score" ? recF.sort : ""].filter(Boolean).length;
+                  const activeFilters = [recF.genre, recMode !== "releases" ? recF.year : "", recF.airing, recF.type, recF.sort !== "score" ? recF.sort : ""].filter(Boolean).length;
                   return (
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="line inline-flex flex-wrap gap-1 rounded-xl bg-[var(--surface)] p-1">
@@ -1370,7 +1370,7 @@ export default function App() {
                   </section>
                 )}
                 {recFilterOpen && recs && recs.length > 0 && !recLoading && (
-                  <div className="line mt-3 grid grid-cols-2 gap-2.5 rounded-2xl bg-[var(--surface)] p-3 sm:grid-cols-3 lg:grid-cols-5">
+                  <div className={"line mt-3 grid grid-cols-2 gap-2.5 rounded-2xl bg-[var(--surface)] p-3 " + (recMode === "releases" ? "sm:grid-cols-4" : "sm:grid-cols-5")}>
                     <div>
                       <p className="muted mb-1 text-[11px] font-medium">Genre</p>
                       <select aria-label="Filter genre rekomendasi" className="field w-full text-xs" value={recF.genre} onChange={(e) => setRecF({ ...recF, genre: e.target.value })}>
@@ -1378,13 +1378,15 @@ export default function App() {
                         {[...new Set(recs.flatMap((r) => r.genres ?? []))].sort().map((g) => <option key={g}>{g}</option>)}
                       </select>
                     </div>
-                    <div>
-                      <p className="muted mb-1 text-[11px] font-medium">Tahun</p>
-                      <select aria-label="Filter tahun rekomendasi" className="field w-full text-xs" value={recF.year} onChange={(e) => setRecF({ ...recF, year: e.target.value })}>
-                        <option value="">Semua</option>
-                        {[...new Set(recs.map((r) => r.year).filter(Boolean))].sort().reverse().map((y) => <option key={y}>{y}</option>)}
-                      </select>
-                    </div>
+                    {recMode !== "releases" && (
+                      <div>
+                        <p className="muted mb-1 text-[11px] font-medium">Tahun</p>
+                        <select aria-label="Filter tahun rekomendasi" className="field w-full text-xs" value={recF.year} onChange={(e) => setRecF({ ...recF, year: e.target.value })}>
+                          <option value="">Semua</option>
+                          {[...new Set(recs.map((r) => r.year).filter(Boolean))].sort().reverse().map((y) => <option key={y}>{y}</option>)}
+                        </select>
+                      </div>
+                    )}
                     <div>
                       <p className="muted mb-1 text-[11px] font-medium">Status Tayang</p>
                       <select aria-label="Filter status tayang rekomendasi" className="field w-full text-xs" value={recF.airing} onChange={(e) => setRecF({ ...recF, airing: e.target.value })}>
@@ -1402,7 +1404,7 @@ export default function App() {
                         <option value="Movie">Movie</option>
                       </select>
                     </div>
-                    <div className="col-span-2 sm:col-span-1">
+                    <div className={recMode === "releases" ? "" : "col-span-2 sm:col-span-1"}>
                       <p className="muted mb-1 text-[11px] font-medium">Urutkan</p>
                       <select aria-label="Urutkan rekomendasi" className="field w-full text-xs" value={recF.sort} onChange={(e) => setRecF({ ...recF, sort: e.target.value })}>
                         <option value="score">Paling cocok</option>
