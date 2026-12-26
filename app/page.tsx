@@ -10,7 +10,7 @@ import { AiringState, GENRES, Item, Meta, Personal, Status, seed } from "@/lib/c
 import { getAllYtClips } from "@/lib/clips";
 import { findDuplicateKeys, normImgKey } from "@/lib/imageDedupe";
 import { createClient } from "@/lib/supabase/client";
-import { THEMES, ThemeId, detectSeasonTheme } from "@/lib/themes";
+import { EDITORIAL_THEME_IDS, THEMES, ThemeId, detectSeasonTheme } from "@/lib/themes";
 
 const CollageModal = dynamic(() => import("@/components/CollageModal"), { ssr: false });
 
@@ -74,8 +74,8 @@ function toggleGenreList(list: string[], g: string) {
 function ActorAvatar({ name, photo, size = "md" }: { name: string; photo: string | null; size?: "sm" | "md" }) {
   const cls = size === "sm" ? "h-6 w-6 text-[10px]" : "h-9 w-9 text-xs";
   return photo
-    ? <img src={imgFace(photo)} alt={name} className={`${cls} shrink-0 rounded-full object-cover bg-[#17172a]`} />
-    : <span className={`${cls} line num flex shrink-0 items-center justify-center rounded-full bg-[#17172a]`}>{name.slice(0, 2).toUpperCase()}</span>;
+    ? <img src={imgFace(photo)} alt={name} className={`${cls} shrink-0 rounded-full object-cover bg-[var(--surface)]`} />
+    : <span className={`${cls} line num flex shrink-0 items-center justify-center rounded-full bg-[var(--surface)]`}>{name.slice(0, 2).toUpperCase()}</span>;
 }
 
 function Count({ to, digits = 0 }: { to: number; digits?: number }) {
@@ -252,8 +252,10 @@ export default function App() {
   const [activeActor, setActiveActor] = useState<ActorHit | null>(null);
   const [actorHits, setActorHits] = useState<ActorHit[]>([]);
   const [actorSearching, setActorSearching] = useState(false);
-  const [themePref, setThemePref] = useState<"auto" | ThemeId>("auto");
+  const [themePref, setThemePref] = useState<"auto" | ThemeId>("classic");
   const [autoTheme, setAutoTheme] = useState<ThemeId>("classic");
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [tmdbQ, setTmdbQ] = useState("");
@@ -269,7 +271,7 @@ export default function App() {
       type: "broadcast",
       event: "sync",
       payload: { updatedAt, clientId: clientIdRef.current },
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   function applyRemoteState(srv: { mine?: Record<string, Personal>; custom?: Item[]; gallery?: GalleryItem[]; collages?: ArchivedCollage[]; ytClips?: unknown[]; themePref?: string; updatedAt?: number }) {
@@ -490,7 +492,7 @@ export default function App() {
       }).subscribe();
       rtCleanup = () => {
         rtChannelRef.current = null;
-        sb.removeChannel(ch).catch(() => {});
+        sb.removeChannel(ch).catch(() => { });
       };
     } catch { }
 
@@ -1098,8 +1100,23 @@ export default function App() {
     s.setProperty("--muted", theme.muted);
     s.setProperty("--hero", theme.hero);
   }, [theme]);
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) setThemeMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setThemeMenuOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [themeMenuOpen]);
+
   const changeTheme = (next: "auto" | ThemeId) => {
     setThemePref(next);
+    setThemeMenuOpen(false);
     try { localStorage.setItem("archive-theme", next); } catch { }
     syncDisk({ themePref: next });
   };
@@ -1135,26 +1152,6 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      {theme.particle && (
-        <div aria-hidden className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-          {Array.from({ length: 12 }, (_, idx) => (
-            <span
-              key={idx}
-              className={theme.particleMode === "fall" ? "particle-fall fixed select-none" : "particle-float fixed select-none"}
-              style={{
-                left: `${(idx * 8.3 + 3) % 97}%`,
-                top: theme.particleMode === "fall" ? "-5vh" : `${(idx * 17 + 9) % 85}%`,
-                fontSize: `${12 + (idx % 3) * 4}px`,
-                color: theme.soft,
-                animationDuration: `${theme.particleMode === "fall" ? 9 + (idx % 5) * 2.5 : 4 + (idx % 4) * 1.3}s`,
-                animationDelay: `${(idx % 6) * -1.8}s`,
-              }}
-            >
-              {theme.particle}
-            </span>
-          ))}
-        </div>
-      )}
       <div className="min-h-screen md:flex">
         <aside
           aria-hidden={!sidebarOpen}
@@ -1208,16 +1205,47 @@ export default function App() {
               )}
               <p className="num text-lg md:hidden">K-Drama Archive</p>
               <p className="hidden text-sm md:block">Welcome back, Drama Lover</p>
-              <select aria-label="Tema musim mobile" className="field py-1.5 text-xs md:hidden" value={themePref} onChange={(e) => changeTheme(e.target.value as "auto" | ThemeId)}>
-                <option value="auto">Auto ({THEMES[autoTheme].emoji})</option>
-                {Object.values(THEMES).map((t) => <option key={t.id} value={t.id}>{t.emoji} {t.name}</option>)}
-              </select>
             </div>
             <div className="flex w-full items-center gap-2 md:w-auto">
-              <select aria-label="Tema musim" className="field hidden text-xs md:block" value={themePref} onChange={(e) => changeTheme(e.target.value as "auto" | ThemeId)}>
-                <option value="auto">Auto ({THEMES[autoTheme].emoji} {THEMES[autoTheme].name})</option>
-                {Object.values(THEMES).map((t) => <option key={t.id} value={t.id}>{t.emoji} {t.name}</option>)}
-              </select>
+              <div ref={themeMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setThemeMenuOpen((v) => !v)}
+                  aria-haspopup="listbox"
+                  aria-expanded={themeMenuOpen}
+                  aria-label="Pilih tema tampilan"
+                  title={`Tema: ${theme.name}`}
+                  className="field flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-[var(--soft)] hover:border-[var(--accent)]"
+                >
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/25" style={{ background: theme.accent }} />
+                  <span className="hidden sm:inline">{theme.name}</span>
+                </button>
+                {themeMenuOpen && (
+                  <div role="listbox" aria-label="Pilihan tema" className="line absolute left-0 top-full z-30 mt-2 w-48 rounded-xl bg-[var(--surface)]/95 p-1.5 shadow-2xl backdrop-blur-md md:left-auto md:right-0">
+                    <p className="muted px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider">Tema Tampilan</p>
+                    {EDITORIAL_THEME_IDS.map((id) => {
+                      const t = THEMES[id];
+                      const active = activeThemeId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => changeTheme(id)}
+                          className={"flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition " + (active ? "bg-[var(--card)] font-semibold text-[var(--soft)]" : "muted hover:bg-white/[0.04] hover:text-white")}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <span className="h-2.5 w-2.5 rounded-full ring-1 ring-white/25" style={{ background: t.accent }} />
+                            <span>{t.name}</span>
+                          </span>
+                          {active && <Check size={13} className="text-[var(--accent)]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
               <input className="field min-w-0 flex-1 text-sm md:w-48 md:flex-none" type="search" placeholder="Cari judul" aria-label="Cari judul" value={q} onChange={(e) => { setQ(e.target.value); setPage("My Collection"); }} />
               <button type="button" onClick={() => refreshTmdb(true)} disabled={tmdbSyncing} title="Sinkronkan update terbaru dari TMDB" aria-label="Sinkronkan update TMDB" className="field inline-flex shrink-0 items-center justify-center p-2 text-[var(--soft)] hover:border-[var(--accent)] disabled:opacity-50">
                 <RefreshCw size={15} className={tmdbSyncing ? "animate-spin" : ""} />
@@ -1231,11 +1259,11 @@ export default function App() {
           <AnimatePresence mode="wait">
             <motion.div key={page} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
               {page === "My Collection" && <>
-                <section className="hero relative overflow-hidden rounded-2xl p-5 sm:p-8 md:rounded-3xl md:p-14">
-                  <div className="absolute -right-6 top-6 hidden rotate-6 gap-3 opacity-60 lg:flex">{all.filter((x) => x.meta?.poster).slice(0, 4).map((x, i) => <img key={x.title} src={img(x.meta!.poster!)} alt="" className={"w-32 rounded-xl " + (i % 2 ? "mt-10" : "")} />)}</div>
-                  <span className="line relative mb-2.5 inline-flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1 text-[11px] font-semibold text-[var(--soft)] backdrop-blur-xs sm:mb-3 sm:px-3 sm:text-xs">{theme.emoji} {theme.badge}</span>
-                  <h1 className="relative max-w-lg text-2xl sm:text-4xl md:text-6xl">Your Stories, Your Archive.</h1>
-                  <p className="muted relative mt-2 text-xs sm:mt-4 sm:text-base">{theme.tagline}</p>
+                <section className="hero relative overflow-hidden rounded-2xl p-5 sm:p-8 md:rounded-3xl md:px-10 md:py-12">
+                  <div className="absolute -right-4 top-5 hidden rotate-3 gap-3 opacity-45 lg:flex">{all.filter((x) => x.meta?.poster).slice(0, 4).map((x, i) => <img key={x.title} src={img(x.meta!.poster!)} alt="" className={"w-28 rounded-xl shadow-2xl ring-1 ring-white/10 " + (i % 2 ? "mt-8" : "")} />)}</div>
+                  <span className="line relative mb-3 inline-flex items-center gap-2 rounded-full bg-white/[0.04] px-3 py-1 text-[11px] font-medium tracking-wide text-[var(--soft)]"><span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />{theme.badge}</span>
+                  <h1 className="relative max-w-lg text-2xl sm:text-4xl md:text-5xl">Your Stories, Your Archive.</h1>
+                  <p className="muted relative mt-2 text-xs sm:mt-3 sm:text-base">{theme.tagline}</p>
                 </section>
                 <dl className="my-4 grid grid-cols-2 gap-3 sm:my-5 sm:gap-5 md:grid-cols-4">{([["Total Titles Watched", all.filter((x) => x.status === "Watched").length], ["Currently Watching", all.filter((x) => x.status === "Watching").length], ["Favorites", favs.length], ["Average Rating", rated.length ? rated.reduce((a, x) => a + x.rating, 0) / rated.length : null]] as const).map(([label, v]) => <div key={label} className="border-l-2 border-[var(--accent)] pl-3 sm:pl-4"><dd className="num text-2xl sm:text-4xl">{v === null ? "–" : <Count to={v} digits={label === "Average Rating" ? 1 : 0} />}</dd><dt className="muted text-xs sm:text-sm">{label}</dt></div>)}</dl>
                 {(() => {
@@ -1356,12 +1384,12 @@ export default function App() {
                         {topCast.map((a) => {
                           const titles = all.filter((x) => x.meta?.id && a.ids.includes(x.meta.id)).map((x) => x.title);
                           return (
-                            <button key={a.id} type="button" onClick={() => recommendByActor(a)} className="line flex items-center gap-3 rounded-xl bg-[#17172a] p-3 text-left transition hover:border-[#8067e8]">
+                            <button key={a.id} type="button" onClick={() => recommendByActor(a)} className="line flex items-center gap-3 rounded-xl bg-[var(--surface)] p-3 text-left transition hover:border-[var(--accent)]">
                               <ActorAvatar name={a.name} photo={a.photo} />
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center justify-between gap-2">
                                   <p className="truncate text-sm font-semibold">{a.name}</p>
-                                  <span className="shrink-0 rounded-full bg-[#8067e8]/25 px-2 py-0.5 text-[11px] font-semibold text-[#c4b5fd]">{a.total} judul</span>
+                                  <span className="shrink-0 rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--soft)]">{a.total} judul</span>
                                 </div>
                                 <p className="muted truncate text-xs">{titles.join(", ")}</p>
                               </div>
@@ -1382,7 +1410,7 @@ export default function App() {
                         {([["history", "Riwayat", recommend], ["releases", "Rilis Baru", () => recommendNewReleases()], ["cast", "Pemain Favorit", recommendByFavoriteCast], ["discover", "Jelajah Lain", () => discoverUnwatched(1, false)]] as const).map(([id, label, fn]) => {
                           const active = recMode === id && !activeActor;
                           return (
-                            <button key={id} type="button" onClick={() => { setActorHits([]); fn(); }} disabled={recLoading} className={"rounded-lg px-3 py-1.5 text-xs font-semibold transition " + (active ? "bg-[var(--accent)] text-white shadow-sm" : "muted hover:text-white")}>
+                            <button key={id} type="button" onClick={() => { setActorHits([]); fn(); }} disabled={recLoading} className={"rounded-lg px-3 py-1.5 text-xs font-semibold transition " + (active ? "bg-[var(--accent)] text-[#0a0b0f] shadow-sm" : "muted hover:text-white")}>
                               {label}
                             </button>
                           );
@@ -1415,7 +1443,7 @@ export default function App() {
                 </form>
                 {actorHits.length > 0 && <div className="mt-3 flex flex-wrap gap-2">
                   {actorHits.map((a) => (
-                    <button key={a.id} type="button" onClick={() => recommendByActor(a)} className={"line flex items-center gap-2.5 rounded-full px-3 py-1.5 text-left transition " + (activeActor?.id === a.id ? "border-[#8067e8] bg-[#2a224d]" : "bg-[#17172a] hover:border-[#8067e8]/60")}>
+                    <button key={a.id} type="button" onClick={() => recommendByActor(a)} className={"line flex items-center gap-2.5 rounded-full px-3 py-1.5 text-left transition " + (activeActor?.id === a.id ? "border-[var(--accent)] bg-[var(--card)]" : "bg-[var(--surface)] hover:border-[var(--accent)]/60")}>
                       <ActorAvatar name={a.name} photo={a.photo} size="sm" />
                       <span className="text-xs font-semibold">{a.name}</span>
                     </button>
@@ -1538,7 +1566,7 @@ export default function App() {
                 )}
                 {recLoading && <p className="muted mt-5 text-sm">Menyiapkan rekomendasi otomatis...</p>}
                 <div className="mt-5 grid gap-5 lg:grid-cols-2">{!recLoading && shownRecs.map((r) => (
-                  <article key={r.id} className="line flex gap-4 rounded-2xl bg-[#17172a]/70 p-3">
+                  <article key={r.id} className="line flex gap-4 rounded-2xl bg-[var(--surface)]/80 p-3">
                     {r.poster ? <img src={img(r.poster)} alt={r.title} className="w-24 shrink-0 self-start rounded-xl" /> : <div className="line flex h-36 w-24 shrink-0 items-center justify-center rounded-xl text-xs muted">No poster</div>}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1559,7 +1587,7 @@ export default function App() {
                       {r.actors?.length ? (
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           {r.actors.slice(0, 3).map((a) => (
-                            <button key={a.id} type="button" onClick={() => recommendByActor(a)} className="line flex items-center gap-1.5 rounded-full bg-[#201a38] py-0.5 pl-1 pr-2.5 text-xs hover:border-[#8067e8]">
+                            <button key={a.id} type="button" onClick={() => recommendByActor(a)} className="line flex items-center gap-1.5 rounded-full bg-[var(--card)] py-0.5 pl-1 pr-2.5 text-xs hover:border-[var(--accent)]">
                               <ActorAvatar name={a.name} photo={a.photo} size="sm" />
                               <span>{a.name}</span>
                             </button>
@@ -1590,8 +1618,8 @@ export default function App() {
                       {recMode === "search" && skippedOwned > 0
                         ? "Judul yang kamu cari sudah ada di koleksimu."
                         : recMode === "releases" && relMatchOnly
-                        ? `Belum ada rilis baru di ${relMonth ? `${MONTHS[+relMonth - 1]} ` : ""}${relYear} yang cocok dengan minatmu.`
-                        : "Belum ada rekomendasi yang cocok."}
+                          ? `Belum ada rilis baru di ${relMonth ? `${MONTHS[+relMonth - 1]} ` : ""}${relYear} yang cocok dengan minatmu.`
+                          : "Belum ada rekomendasi yang cocok."}
                     </p>
                     {recMode === "releases" && relMatchOnly && (
                       <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -1721,14 +1749,14 @@ export default function App() {
               <p className="muted mt-3 text-sm leading-relaxed">{current.meta?.overview || "Sinopsis belum tersedia."}</p>
               <div className="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Status tontonan">
                 {STATUS.map((s) => (
-                  <button key={s} type="button" onClick={() => save(current, { status: s })} aria-pressed={current.status === s} className={"line flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition " + (current.status === s ? STATUS_META[s].activeBtn : "bg-[#17172a] muted hover:text-white")}>
+                  <button key={s} type="button" onClick={() => save(current, { status: s })} aria-pressed={current.status === s} className={"line flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition " + (current.status === s ? STATUS_META[s].activeBtn : "bg-[var(--surface)] muted hover:text-white")}>
                     <span className={`h-2 w-2 rounded-full ${STATUS_META[s].dot}`} />
                     {s}
                   </button>
                 ))}
                 <select aria-label="Rating" className="field py-1.5 text-xs" value={current.rating} onChange={(e) => save(current, { rating: +e.target.value })}>{[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n ? "★ " + n : "Belum dinilai"}</option>)}</select>
                 <select aria-label="Tahun ditonton" className="field py-1.5 text-xs" value={current.watchYear || ""} onChange={(e) => save(current, { watchYear: e.target.value || undefined })}><option value="">Thn tonton</option>{WATCH_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
-                <button className="field flex items-center gap-1 py-1.5 text-xs" aria-pressed={current.favorite} onClick={() => save(current, { favorite: !current.favorite })}><Heart size={13} className={current.favorite ? "fill-[#c4b5fd] text-[#c4b5fd]" : ""} /> {current.favorite ? "Favorit" : "Favoritkan"}</button>
+                <button className="field flex items-center gap-1 py-1.5 text-xs" aria-pressed={current.favorite} onClick={() => save(current, { favorite: !current.favorite })}><Heart size={13} className={current.favorite ? "fill-[var(--soft)] text-[var(--soft)]" : ""} /> {current.favorite ? "Favorit" : "Favoritkan"}</button>
                 {current.custom && <button className="field flex items-center gap-1 py-1.5 text-xs text-red-300" onClick={() => removeCustom(current.title)}><Trash2 size={13} /> Hapus</button>}
               </div>
             </div>
@@ -1736,7 +1764,7 @@ export default function App() {
           <DramaClips title={current.title} tmdbId={current.meta?.id} media={current.type} />
           <div className="mt-5 border-t border-white/10 pt-4">
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#c4b5fd]">Genre <span className="muted font-normal normal-case">(bisa pilih lebih dari 1)</span></p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--soft)]">Genre <span className="muted font-normal normal-case">(bisa pilih lebih dari 1)</span></p>
               {current.meta?.id && (
                 <button type="button" className="muted text-[11px] underline hover:text-white" onClick={async () => {
                   const r = await fetch(`/api/tmdb?inferGenre=${current.meta!.id}&media=${current.type}`);
@@ -1750,7 +1778,7 @@ export default function App() {
               {GENRES.map((g) => {
                 const active = current.genres.includes(g);
                 return (
-                  <button key={g} type="button" onClick={() => save(current, { genres: toggleGenreList(current.genres, g) })} aria-pressed={active} className={"line rounded-full px-2.5 py-1 text-[11px] font-semibold transition " + (active ? "border-[#8067e8] bg-[#8067e8]/25 text-[#c4b5fd]" : "bg-[#17172a] muted hover:text-white")}>{g}</button>
+                  <button key={g} type="button" onClick={() => save(current, { genres: toggleGenreList(current.genres, g) })} aria-pressed={active} className={"line rounded-full px-2.5 py-1 text-[11px] font-semibold transition " + (active ? "border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--soft)]" : "bg-[var(--surface)] muted hover:text-white")}>{g}</button>
                 );
               })}
             </div>
@@ -1761,10 +1789,10 @@ export default function App() {
               return (
                 <>
                   <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#c4b5fd]">Galeri Poster &amp; Gambar Core</p>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[var(--soft)]">Galeri Poster &amp; Gambar Core</p>
                     <div className="flex gap-1">
                       {(["Poster", "Core", "Tersimpan"] as const).map((t) => (
-                        <button key={t} type="button" onClick={() => setModalImgTab(t)} className={"line rounded-full px-2.5 py-0.5 text-[11px] font-semibold " + (modalImgTab === t ? "border-[#8067e8] bg-[#8067e8]/25 text-[#c4b5fd]" : "bg-[#17172a] muted hover:text-white")}>
+                        <button key={t} type="button" onClick={() => setModalImgTab(t)} className={"line rounded-full px-2.5 py-0.5 text-[11px] font-semibold " + (modalImgTab === t ? "border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--soft)]" : "bg-[var(--surface)] muted hover:text-white")}>
                           {t === "Poster" ? `Poster (${currentImages?.posters.length ?? 0})` : t === "Core" ? `Core (${currentImages?.backdrops.length ?? 0})` : `Tersimpan (${savedForDrama.length})`}
                         </button>
                       ))}
@@ -1774,11 +1802,11 @@ export default function App() {
                     savedForDrama.length ? (
                       <div className="flex snap-x gap-2.5 overflow-x-auto pb-2">
                         {savedForDrama.map((g) => (
-                          <div key={g.id} className={"relative shrink-0 snap-start overflow-hidden rounded-xl border border-[#8067e8]/70 bg-[#17172a] " + (g.kind === "Poster" ? "w-24" : "w-44")}>
+                          <div key={g.id} className={"relative shrink-0 snap-start overflow-hidden rounded-xl border border-[var(--accent)]/70 bg-[var(--surface)] " + (g.kind === "Poster" ? "w-24" : "w-44")}>
                             <button type="button" onClick={() => setLightbox({ url: g.url, title: current.title, kind: g.kind })} className="block w-full">
                               <img src={img(g.url)} alt={current.title} className={g.kind === "Poster" ? "aspect-[2/3] w-full object-cover" : "aspect-video w-full object-cover"} />
                             </button>
-                            <span className="absolute bottom-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-[#c4b5fd]">{g.kind}</span>
+                            <span className="absolute bottom-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--soft)]">{g.kind}</span>
                             <button type="button" title="Hapus dari tersimpan" onClick={() => toggleGalleryItem(current.title, g.url, g.kind)} className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-red-300 hover:bg-red-500 hover:text-white"><Trash2 size={12} /></button>
                           </div>
                         ))}
@@ -1793,15 +1821,15 @@ export default function App() {
                           const saved = inGallery(current.title, im.path);
                           const isMain = modalImgTab === "Poster" && current.meta?.poster === im.path;
                           return (
-                            <div key={im.path} className={"relative shrink-0 snap-start overflow-hidden rounded-xl border bg-[#17172a] " + (saved ? "border-[#8067e8]" : "border-white/10") + " " + (modalImgTab === "Poster" ? "w-24" : "w-44")}>
+                            <div key={im.path} className={"relative shrink-0 snap-start overflow-hidden rounded-xl border bg-[var(--surface)] " + (saved ? "border-[var(--accent)]" : "border-white/10") + " " + (modalImgTab === "Poster" ? "w-24" : "w-44")}>
                               <button type="button" onClick={() => setLightbox({ url: im.path, title: current.title, kind: modalImgTab, season: im.season })} className="block w-full">
                                 <img src={img(im.path)} alt={current.title} loading="lazy" className={modalImgTab === "Poster" ? "aspect-[2/3] w-full object-cover" : "aspect-video w-full object-cover"} />
                               </button>
                               <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-white/90">{[im.lang || "Clean", im.season ? `S${im.season}` : ""].filter(Boolean).join(" • ")}</span>
-                              <button type="button" title={saved ? "Hapus dari tersimpan" : "Simpan ke galeri drama ini"} onClick={() => toggleGalleryItem(current.title, im.path, modalImgTab)} className={"absolute right-1.5 top-1.5 rounded-full p-1 text-white transition " + (saved ? "bg-[#8067e8]" : "bg-black/65 hover:bg-[#8067e8]")}>
+                              <button type="button" title={saved ? "Hapus dari tersimpan" : "Simpan ke galeri drama ini"} onClick={() => toggleGalleryItem(current.title, im.path, modalImgTab)} className={"absolute right-1.5 top-1.5 rounded-full p-1 transition " + (saved ? "bg-[var(--accent)] text-[#0a0b0f]" : "bg-black/65 text-white hover:bg-[var(--accent)] hover:text-[#0a0b0f]")}>
                                 {saved ? <Check size={12} /> : <Plus size={12} />}
                               </button>
-                              {isMain && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-[#c4b5fd]">Utama</span>}
+                              {isMain && <span className="absolute bottom-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--soft)]">Utama</span>}
                             </div>
                           );
                         })}
@@ -1809,7 +1837,7 @@ export default function App() {
                     );
                   })()}
                   <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    <label className="field flex cursor-pointer items-center gap-1.5 px-2.5 py-1 text-xs hover:border-[#8067e8]">
+                    <label className="field flex cursor-pointer items-center gap-1.5 px-2.5 py-1 text-xs hover:border-[var(--accent)]">
                       <Upload size={12} /> Upload {modalImgTab === "Tersimpan" ? "Core" : modalImgTab}
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => { uploadLocalImage(current.title, e.target.files?.[0], modalImgTab === "Poster" ? "Poster" : "Core"); e.target.value = ""; }} />
                     </label>
@@ -1822,11 +1850,11 @@ export default function App() {
             })()}
           </div>
           {current.meta?.id && <div className="mt-5 border-t border-white/10 pt-4">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#c4b5fd]">Pemain <span className="muted font-normal normal-case">(klik untuk rekomen)</span></p>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--soft)]">Pemain <span className="muted font-normal normal-case">(klik untuk rekomen)</span></p>
             {castLoading && !currentCast ? <p className="muted text-xs">Memuat daftar pemain...</p> : currentCast?.length ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {currentCast.map((c) => (
-                  <button key={c.id} type="button" onClick={() => recommendByActor(c)} className="line flex items-center gap-2.5 rounded-xl bg-[#17172a] p-2 text-left transition hover:border-[#8067e8]">
+                  <button key={c.id} type="button" onClick={() => recommendByActor(c)} className="line flex items-center gap-2.5 rounded-xl bg-[var(--surface)] p-2 text-left transition hover:border-[var(--accent)]">
                     <ActorAvatar name={c.name} photo={c.photo} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-semibold">{c.name}</p>
@@ -1840,7 +1868,7 @@ export default function App() {
         </motion.div>
       </div>}
       {addOpen && <div className="fixed inset-0 z-20 grid place-items-center bg-black/70 p-4" onClick={closeAdd}>
-        <motion.div role="dialog" aria-label="Tambah Judul" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} onClick={(e) => e.stopPropagation()} className="line max-h-[90vh] w-full max-w-lg overflow-auto rounded-2xl bg-[#201a38] p-6">
+        <motion.div role="dialog" aria-label="Tambah Judul" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} onClick={(e) => e.stopPropagation()} className="line max-h-[90vh] w-full max-w-lg overflow-auto rounded-2xl bg-[var(--card)] p-6">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="!m-0">Tambah Judul</h2>
             <button className="muted rounded-lg p-1 hover:text-white" aria-label="Tutup" onClick={closeAdd}><X size={18} /></button>
@@ -1849,12 +1877,12 @@ export default function App() {
             <input className="field min-w-0 flex-1" type="search" placeholder="Cari di TMDB (mis. Reply 1988, Squid Game)" aria-label="Cari di TMDB" value={tmdbQ} onChange={(e) => setTmdbQ(e.target.value)} />
             <button type="submit" className="btn shrink-0" disabled={searching}>{searching ? "Mencari..." : "Cari"}</button>
           </form>
-          {addErr && <p role="alert" className="mt-3 text-sm text-[#c4b5fd]">{addErr}</p>}
+          {addErr && <p role="alert" className="mt-3 text-sm text-[var(--soft)]">{addErr}</p>}
           {hits.length > 0 && <div className="mt-3 grid max-h-52 gap-2 overflow-y-auto pr-1">
             {hits.map((h) => {
               const selected = form.meta?.id === h.id && form.title === h.title;
               return (
-                <button type="button" key={`${h.type}-${h.id}`} onClick={() => { setAddErr(""); setGenreAutoTag(true); setForm({ ...form, title: h.title, genres: h.archiveGenres?.length ? h.archiveGenres : [GENRES[0]], type: h.type, meta: { id: h.id, poster: h.poster, year: h.year, date: h.date, overview: h.overview } }); autoDetectGenres(h.id, h.type, h.archiveGenres); }} className={"line flex items-center gap-3 rounded-xl p-2 text-left transition " + (selected ? "border-[#8067e8] bg-[#2a224d]" : "bg-[#17172a] hover:border-[#8067e8]/60")}>
+                <button type="button" key={`${h.type}-${h.id}`} onClick={() => { setAddErr(""); setGenreAutoTag(true); setForm({ ...form, title: h.title, genres: h.archiveGenres?.length ? h.archiveGenres : [GENRES[0]], type: h.type, meta: { id: h.id, poster: h.poster, year: h.year, date: h.date, overview: h.overview } }); autoDetectGenres(h.id, h.type, h.archiveGenres); }} className={"line flex items-center gap-3 rounded-xl p-2 text-left transition " + (selected ? "border-[var(--accent)] bg-[var(--card)]" : "bg-[var(--surface)] hover:border-[var(--accent)]/60")}>
                   {h.poster ? <img src={img(h.poster)} alt={h.title} className="h-14 w-10 shrink-0 rounded-md object-cover" /> : <span className="line flex h-14 w-10 shrink-0 items-center justify-center rounded-md text-[10px]">No img</span>}
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-sm">{h.title}</p>
@@ -1867,12 +1895,12 @@ export default function App() {
           <form onSubmit={addTitle} className="mt-4 grid gap-3">
             <input className="field" placeholder="Judul drama / movie" aria-label="Judul drama atau movie" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
             <div>
-              <p className="mb-1.5 text-xs font-semibold text-[#c4b5fd]">Genre <span className="muted font-normal">{genreAutoTag ? "(otomatis dari TMDB, bisa disesuaikan)" : "(pilih satu atau lebih)"}</span></p>
+              <p className="mb-1.5 text-xs font-semibold text-[var(--soft)]">Genre <span className="muted font-normal">{genreAutoTag ? "(otomatis dari TMDB, bisa disesuaikan)" : "(pilih satu atau lebih)"}</span></p>
               <div className="flex flex-wrap gap-1.5">
                 {GENRES.map((g) => {
                   const active = form.genres.includes(g);
                   return (
-                    <button key={g} type="button" onClick={() => { setGenreAutoTag(false); setForm({ ...form, genres: toggleGenreList(form.genres, g) }); }} aria-pressed={active} className={"line rounded-full px-2.5 py-1 text-xs font-semibold transition " + (active ? "border-[#8067e8] bg-[#8067e8]/25 text-[#c4b5fd]" : "bg-[#17172a] muted hover:text-white")}>{g}</button>
+                    <button key={g} type="button" onClick={() => { setGenreAutoTag(false); setForm({ ...form, genres: toggleGenreList(form.genres, g) }); }} aria-pressed={active} className={"line rounded-full px-2.5 py-1 text-xs font-semibold transition " + (active ? "border-[var(--accent)] bg-[var(--accent)]/20 text-[var(--soft)]" : "bg-[var(--surface)] muted hover:text-white")}>{g}</button>
                   );
                 })}
               </div>
@@ -1894,7 +1922,7 @@ export default function App() {
         </motion.div>
       </div>}
       {lightbox && <div className="fixed inset-0 z-30 grid place-items-center bg-black/85 p-4" onClick={() => setLightbox(null)}>
-        <div role="dialog" aria-label={lightbox.title} onClick={(e) => e.stopPropagation()} className="line flex max-h-[92vh] max-w-3xl flex-col overflow-hidden rounded-2xl bg-[#17172a] p-4">
+        <div role="dialog" aria-label={lightbox.title} onClick={(e) => e.stopPropagation()} className="line flex max-h-[92vh] max-w-3xl flex-col overflow-hidden rounded-2xl bg-[var(--surface)] p-4">
           <img src={imgFull(lightbox.url, lightbox.kind === "Core")} alt={lightbox.title} className="max-h-[72vh] w-auto rounded-xl object-contain" />
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div>

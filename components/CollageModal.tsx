@@ -4,7 +4,7 @@ import { BookmarkCheck, Download, ImagePlus, Maximize2, Plus, RotateCcw, Shuffle
 import { Item } from "@/lib/collection";
 import { computeMasonryLayout, computeMoodboardLayout, computeMosaicLayout, LayoutStyle, PlacedTile } from "@/lib/collageLayout";
 import { COLOR_MOODS, ColorMood, ColorScores, computeImageSig, getOrLoadSig, ImageSig, isVisualDuplicate, loadImageBitmap, normImgKey } from "@/lib/imageDedupe";
-import { THEMES, ThemeId, ThemeSpec } from "@/lib/themes";
+import { EDITORIAL_THEME_IDS, THEMES, ThemeId, ThemeSpec } from "@/lib/themes";
 
 export type ArchivedCollage = {
   id: string;
@@ -17,8 +17,8 @@ export type ArchivedCollage = {
 
 type CollageThemeId = "auto" | ThemeId | "minimal-dark" | "cream";
 const EXTRA_THEMES: Record<"minimal-dark" | "cream", ThemeSpec & { ink?: string }> = {
-  "minimal-dark": { id: "classic", name: "Pure Dark", emoji: "🖤", badge: "Minimal Dark", tagline: "", particle: "", particleMode: "fall", bg: "#09090b", surface: "#111115", card: "#18181d", accent: "#a1a1aa", accent2: "#52525b", soft: "#e4e4e7", muted: "#a1a1aa", hero: "", ink: "#fafafa" },
-  cream: { id: "classic", name: "Cream Paper", emoji: "🤍", badge: "Warm Cream", tagline: "", particle: "", particleMode: "fall", bg: "#f6f1e7", surface: "#ede5d6", card: "#e3d8c5", accent: "#9a3412", accent2: "#7c2d12", soft: "#7c2d12", muted: "#57534e", hero: "", ink: "#1c1917" },
+  "minimal-dark": { id: "classic", name: "Pure Dark", emoji: "", badge: "Minimal Dark", tagline: "", particle: "", particleMode: "fall", bg: "#09090b", surface: "#111115", card: "#18181d", accent: "#a1a1aa", accent2: "#52525b", soft: "#e4e4e7", muted: "#a1a1aa", hero: "", ink: "#fafafa" },
+  cream: { id: "classic", name: "Cream Paper", emoji: "", badge: "Warm Cream", tagline: "", particle: "", particleMode: "fall", bg: "#f6f1e7", surface: "#ede5d6", card: "#e3d8c5", accent: "#9a3412", accent2: "#7c2d12", soft: "#7c2d12", muted: "#57534e", hero: "", ink: "#1c1917" },
 };
 
 type TmdbImg = { path: string; lang: string; width: number; height: number; season?: number };
@@ -454,8 +454,8 @@ export default function CollageModal({
         ctx.fillStyle = collageTheme.soft;
         ctx.font = "600 22px Inter, sans-serif";
         const sub = mode === "year"
-          ? `${recapSummary} • ${collageTheme.emoji} ${collageTheme.badge}`
-          : `${tiles.length} ${mode === "single" ? "gambar" : "judul"} • ${kind} • ${collageTheme.emoji} ${collageTheme.badge}`;
+          ? `${recapSummary} • ${[collageTheme.emoji, collageTheme.badge].filter(Boolean).join(" ")}`
+          : `${tiles.length} ${mode === "single" ? "gambar" : "judul"} • ${kind} • ${[collageTheme.emoji, collageTheme.badge].filter(Boolean).join(" ")}`;
         ctx.fillText(sub, pad, pad + 82, W - pad * 2);
       }
 
@@ -623,8 +623,8 @@ export default function CollageModal({
     tctx.drawImage(canvas, 0, 0, tmp.width, tmp.height);
     const dataUrl = tmp.toDataURL("image/jpeg", 0.82);
     const subtitle = mode === "year"
-      ? `${recapSummary} • ${collageTheme.emoji} ${collageTheme.name}`
-      : `${tiles.length} ${mode === "single" ? "gambar" : "judul"} • ${kind} • ${collageTheme.emoji} ${collageTheme.name}`;
+      ? `${recapSummary} • ${[collageTheme.emoji, collageTheme.name].filter(Boolean).join(" ")}`
+      : `${tiles.length} ${mode === "single" ? "gambar" : "judul"} • ${kind} • ${[collageTheme.emoji, collageTheme.name].filter(Boolean).join(" ")}`;
     onArchive({ title: heading, subtitle, dataUrl, themeName: collageTheme.name });
     setArchivedFlash(true);
     setTimeout(() => setArchivedFlash(false), 2000);
@@ -825,10 +825,10 @@ export default function CollageModal({
           <div>
             <p className="mb-1 text-xs muted">Tema Kolase</p>
             <select aria-label="Tema kolase" className="field w-full text-xs" value={collageThemeId} onChange={(e) => setCollageThemeId(e.target.value as CollageThemeId)}>
-              <option value="auto">Ikuti Dashboard ({theme.emoji} {theme.name})</option>
-              {Object.values(THEMES).map((t) => <option key={t.id} value={t.id}>{t.emoji} {t.name}</option>)}
-              <option value="minimal-dark">🖤 Pure Dark</option>
-              <option value="cream">🤍 Cream Paper</option>
+              <option value="auto">Ikuti Dashboard ({theme.name})</option>
+              {EDITORIAL_THEME_IDS.map((id) => <option key={id} value={id}>{THEMES[id].name}</option>)}
+              <option value="minimal-dark">Pure Dark</option>
+              <option value="cream">Cream Paper</option>
             </select>
           </div>
 
